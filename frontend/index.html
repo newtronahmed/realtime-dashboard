@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real-Time Order Analytics Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+    <style>
+        [data-theme="dark"] { color-scheme: dark; }
+        .card {
+            @apply bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6 transition-all;
+        }
+        .card:hover { @apply shadow-md; }
+        .stat-value { @apply text-3xl font-bold text-blue-600 dark:text-blue-400; }
+        .stat-label { @apply text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider; }
+        .badge {
+            @apply inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold;
+        }
+        .badge-ok  { @apply bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300; }
+        .badge-err { @apply bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300; }
+    </style>
+</head>
+<body class="bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100">
+<div class="min-h-screen p-4 sm:p-8">
+<div class="max-w-7xl mx-auto space-y-6">
+
+    <!-- Header -->
+    <header class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div>
+            <h1 class="text-3xl font-bold">Order Analytics Dashboard</h1>
+            <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">Real-time streaming analytics</p>
+        </div>
+        <div class="flex gap-3">
+            <button id="modeToggle"
+                    class="px-5 py-2 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 transition">
+                Polling Mode
+            </button>
+            <button id="themeToggle"
+                    class="px-5 py-2 bg-gray-200 dark:bg-gray-700 text-sm font-semibold rounded-lg hover:bg-gray-300 dark:hover:bg-gray-600 transition">
+                Dark
+            </button>
+            <button id="logoutBtn"
+                    class="px-5 py-2 bg-red-600 text-white text-sm font-semibold rounded-lg hover:bg-red-700 transition">
+                Logout
+            </button>
+        </div>
+    </header>
+
+    <!-- Status bar -->
+    <div class="flex flex-wrap items-center gap-4 text-sm">
+        <span class="flex items-center gap-2">
+            <span id="statusDot" class="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse"></span>
+            <span id="statusBadge" class="badge badge-err">Disconnected</span>
+        </span>
+        <span id="updateCount" class="text-gray-500 dark:text-gray-400">Updates: 0</span>
+        <span id="lastUpdate" class="text-gray-500 dark:text-gray-400">Last update: never</span>
+    </div>
+
+    <!-- KPI cards -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div class="card"><p class="stat-label">Total Orders</p><p class="stat-value" id="totalOrders">0</p></div>
+        <div class="card"><p class="stat-label">Total Revenue</p><p class="stat-value" id="totalAmount">$0.00</p></div>
+        <div class="card"><p class="stat-label">Avg Order</p><p class="stat-value" id="avgAmount">$0.00</p></div>
+        <div class="card"><p class="stat-label">Max Order</p><p class="stat-value" id="maxAmount">$0.00</p></div>
+        <div class="card"><p class="stat-label">Response Time</p><p class="stat-value" id="responseTime">0 ms</p></div>
+    </div>
+
+    <!-- Charts -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="card">
+            <h3 class="text-base font-semibold mb-4">Revenue by Category</h3>
+            <canvas id="categoryChart"></canvas>
+        </div>
+        <div class="card">
+            <h3 class="text-base font-semibold mb-4">Orders by Region</h3>
+            <canvas id="regionChart"></canvas>
+        </div>
+    </div>
+
+    <!-- Category table -->
+    <div class="card">
+        <h3 class="text-base font-semibold mb-4">Category Breakdown</h3>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead class="border-b border-gray-200 dark:border-gray-700">
+                    <tr>
+                        <th class="text-left py-2 text-gray-500 dark:text-gray-400 font-medium">Category</th>
+                        <th class="text-right py-2 text-gray-500 dark:text-gray-400 font-medium">Orders</th>
+                        <th class="text-right py-2 text-gray-500 dark:text-gray-400 font-medium">Revenue</th>
+                    </tr>
+                </thead>
+                <tbody id="categoryTable" class="divide-y divide-gray-100 dark:divide-gray-700"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Region table -->
+    <div class="card">
+        <h3 class="text-base font-semibold mb-4">Region Breakdown</h3>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead class="border-b border-gray-200 dark:border-gray-700">
+                    <tr>
+                        <th class="text-left py-2 text-gray-500 dark:text-gray-400 font-medium">Region</th>
+                        <th class="text-right py-2 text-gray-500 dark:text-gray-400 font-medium">Orders</th>
+                        <th class="text-right py-2 text-gray-500 dark:text-gray-400 font-medium">Revenue</th>
+                    </tr>
+                </thead>
+                <tbody id="regionTable" class="divide-y divide-gray-100 dark:divide-gray-700"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Info box -->
+    <div class="card bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800">
+        <h3 class="text-base font-semibold mb-2">How to Use</h3>
+        <ul class="text-sm text-gray-700 dark:text-gray-300 space-y-1 ml-4 list-disc">
+            <li><strong>Polling Mode:</strong> The browser requests data every 5 seconds. See repeated requests in DevTools Network tab.</li>
+            <li><strong>SSE Mode:</strong> A single persistent connection receives push updates. More efficient, lower latency.</li>
+            <li>Open DevTools (F12) &rarr; Network tab &rarr; toggle modes to compare request patterns.</li>
+            <li>Kafka UI: <a href="http://localhost:8080" target="_blank" class="text-blue-600 dark:text-blue-400 underline">localhost:8080</a></li>
+        </ul>
+    </div>
+
+</div>
+</div>
+
+<script>
+const API = window.location.origin;
+const POLL_MS = 5000;
+
+const state = {
+    mode: 'polling',
+    dark: localStorage.getItem('theme') === 'dark',
+    updates: 0,
+    eventSource: null,
+    pollTimer: null,
+    catChart: null,
+    regChart: null,
+};
+
+/* ── Auth ─────────────────────────────────────── */
+
+function token() { return localStorage.getItem('token'); }
+
+function authHeaders() {
+    return { 'Authorization': `Bearer ${token()}`, 'Content-Type': 'application/json' };
+}
+
+function requireAuth() {
+    if (!token()) window.location.href = '/login.html';
+}
+
+/* ── Init ─────────────────────────────────────── */
+
+document.addEventListener('DOMContentLoaded', () => {
+    requireAuth();
+    applyTheme();
+    initCharts();
+    document.getElementById('modeToggle').addEventListener('click', toggleMode);
+    document.getElementById('themeToggle').addEventListener('click', toggleTheme);
+    document.getElementById('logoutBtn').addEventListener('click', () => {
+        localStorage.removeItem('token');
+        window.location.href = '/login.html';
+    });
+    startPolling();
+});
+
+/* ── Theme ────────────────────────────────────── */
+
+function applyTheme() {
+    const html = document.documentElement;
+    if (state.dark) { html.classList.add('dark'); html.setAttribute('data-theme','dark'); }
+    else { html.classList.remove('dark'); html.removeAttribute('data-theme'); }
+    document.getElementById('themeToggle').textContent = state.dark ? 'Light' : 'Dark';
+}
+
+function toggleTheme() {
+    state.dark = !state.dark;
+    localStorage.setItem('theme', state.dark ? 'dark' : 'light');
+    applyTheme();
+}
+
+/* ── Charts ───────────────────────────────────── */
+
+function chartTextColor() { return state.dark ? '#d1d5db' : '#374151'; }
+
+function initCharts() {
+    state.catChart = new Chart(document.getElementById('categoryChart'), {
+        type: 'pie',
+        data: { labels: [], datasets: [{ data: [], backgroundColor: ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6'] }] },
+        options: { responsive: true, plugins: { legend: { labels: { color: chartTextColor() } } } },
+    });
+
+    state.regChart = new Chart(document.getElementById('regionChart'), {
+        type: 'bar',
+        data: { labels: [], datasets: [{ label: 'Orders', data: [], backgroundColor: '#3b82f6' }] },
+        options: {
+            responsive: true,
+            plugins: { legend: { labels: { color: chartTextColor() } } },
+            scales: {
+                x: { ticks: { color: chartTextColor() } },
+                y: { ticks: { color: chartTextColor() }, beginAtZero: true },
+            },
+        },
+    });
+}
+
+function updateCharts(data) {
+    if (data.by_category && state.catChart) {
+        state.catChart.data.labels = data.by_category.map(d => d.category);
+        state.catChart.data.datasets[0].data = data.by_category.map(d => d.revenue);
+        state.catChart.update();
+    }
+    if (data.by_region && state.regChart) {
+        state.regChart.data.labels = data.by_region.map(d => d.region);
+        state.regChart.data.datasets[0].data = data.by_region.map(d => d.order_count);
+        state.regChart.update();
+    }
+}
+
+/* ── Mode toggle ──────────────────────────────── */
+
+function toggleMode() {
+    state.mode === 'polling' ? switchToSSE() : switchToPolling();
+}
+
+function updateModeBtn() {
+    document.getElementById('modeToggle').textContent =
+        state.mode === 'polling' ? 'Switch to SSE' : 'Switch to Polling';
+}
+
+/* ── Polling ──────────────────────────────────── */
+
+function switchToPolling() {
+    state.mode = 'polling';
+    if (state.eventSource) { state.eventSource.close(); state.eventSource = null; }
+    startPolling();
+    updateModeBtn();
+}
+
+function startPolling() {
+    clearInterval(state.pollTimer);
+    fetchDetailedStats();
+    state.pollTimer = setInterval(fetchDetailedStats, POLL_MS);
+}
+
+async function fetchDetailedStats() {
+    const t0 = performance.now();
+    try {
+        const res = await fetch(`${API}/stats/detailed`, { headers: authHeaders() });
+        if (res.status === 401) { localStorage.removeItem('token'); window.location.href = '/login.html'; return; }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        updateDashboard(data, performance.now() - t0);
+        setStatus(true, 'Polling');
+    } catch (err) {
+        console.error('Polling error:', err);
+        setStatus(false, 'Polling Failed');
+    }
+}
+
+/* ── SSE ──────────────────────────────────────── */
+
+function switchToSSE() {
+    state.mode = 'sse';
+    clearInterval(state.pollTimer);
+    state.pollTimer = null;
+    startSSE();
+    updateModeBtn();
+}
+
+function startSSE() {
+    if (state.eventSource) state.eventSource.close();
+
+    const url = `${API}/stats/stream/detailed?token=${encodeURIComponent(token())}`;
+    state.eventSource = new EventSource(url);
+
+    state.eventSource.onmessage = (event) => {
+        const t0 = performance.now();
+        try {
+            const data = JSON.parse(event.data);
+            updateDashboard(data, performance.now() - t0);
+            setStatus(true, 'SSE Connected');
+        } catch (err) { console.error('SSE parse error:', err); }
+    };
+
+    state.eventSource.onerror = () => {
+        setStatus(false, 'SSE Disconnected');
+        state.eventSource.close();
+        console.warn('SSE failed – falling back to polling');
+        switchToPolling();
+    };
+}
+
+/* ── Dashboard update ─────────────────────────── */
+
+function fmt$(v) { return '$' + Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+
+function updateDashboard(data, latency) {
+    if (data.global) {
+        document.getElementById('totalOrders').textContent = data.global.total_orders.toLocaleString();
+        document.getElementById('totalAmount').textContent = fmt$(data.global.total_amount);
+        document.getElementById('avgAmount').textContent = fmt$(data.global.avg_amount);
+        document.getElementById('maxAmount').textContent = fmt$(data.global.max_amount);
+    }
+
+    document.getElementById('responseTime').textContent = `${Math.round(latency)} ms`;
+
+    updateCharts(data);
+    updateTable('categoryTable', data.by_category, ['category', 'order_count', 'revenue']);
+    updateTable('regionTable',   data.by_region,   ['region',   'order_count', 'revenue']);
+
+    state.updates++;
+    document.getElementById('updateCount').textContent = `Updates: ${state.updates}`;
+    document.getElementById('lastUpdate').textContent  = `Last update: ${new Date().toLocaleTimeString()}`;
+}
+
+function updateTable(id, rows, cols) {
+    if (!rows) return;
+    const tbody = document.getElementById(id);
+    tbody.innerHTML = rows.map(r => {
+        const cells = cols.map((c, i) => {
+            const val = r[c];
+            const align = i === 0 ? 'text-left' : 'text-right';
+            const display = typeof val === 'number' && c.includes('revenue')
+                ? fmt$(val)
+                : typeof val === 'number' ? val.toLocaleString() : val;
+            return `<td class="py-2 ${align}">${display}</td>`;
+        }).join('');
+        return `<tr>${cells}</tr>`;
+    }).join('');
+}
+
+/* ── Status indicator ─────────────────────────── */
+
+function setStatus(ok, label) {
+    const dot   = document.getElementById('statusDot');
+    const badge = document.getElementById('statusBadge');
+
+    dot.className = ok
+        ? 'w-2.5 h-2.5 rounded-full bg-emerald-500'
+        : 'w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse';
+    badge.className = ok ? 'badge badge-ok' : 'badge badge-err';
+    badge.textContent = label;
+}
+</script>
+</body>
+</html>
